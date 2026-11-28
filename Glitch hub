@@ -1,0 +1,509 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("RunService")
+local TS = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+local Debris = game:GetService("Debris")
+local lp = Players.LocalPlayer
+
+if _G.GlitchHubUnload then pcall(_G.GlitchHubUnload) end
+
+local FART_SOUND_ID = "rbxassetid://0" -- paste a public audio ID here
+local T = {
+	bg = Color3.fromRGB(18, 18, 24), side = Color3.fromRGB(24, 24, 32),
+	item = Color3.fromRGB(32, 32, 42), off = Color3.fromRGB(55, 55, 70),
+	text = Color3.fromRGB(235, 235, 245), dim = Color3.fromRGB(140, 140, 160),
+	accent = Color3.fromRGB(120, 90, 255),
+}
+local FONT, BOLD = Enum.Font.GothamMedium, Enum.Font.GothamBold
+local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
+
+local conns, accents, flags, setters, pills = {}, {}, {}, {}, {}
+local V = {}
+local function bind(sig, fn) local c = sig:Connect(fn) conns[#conns + 1] = c return c end
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+local function corner(o, r) new("UICorner", {CornerRadius = UDim.new(0, r or 8)}, o) end
+local function acc(o, prop) accents[#accents + 1] = {o, prop} o[prop] = T.accent end
+local function getHum() return lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") end
+local function getRoot() return lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") end
+
+-- GUI root
+local gui = new("ScreenGui", {Name = "GlitchHub", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999})
+for _, getParent in ipairs({
+	function() return lp:WaitForChild("PlayerGui", 5) end,
+	function() return game:GetService("CoreGui") end,
+	function() return gethui() end,
+}) do
+	local ok, p = pcall(getParent)
+	if ok and p and pcall(function() gui.Parent = p end) and gui.Parent then break end
+end
+
+-- Main window
+local main = new("Frame", {Size = UDim2.fromOffset(450, 290), Position = UDim2.new(0.5, -225, 0.5, -145),
+	BackgroundColor3 = T.bg, BorderSizePixel = 0, ClipsDescendants = true}, gui)
+corner(main, 12)
+new("UIScale", {Scale = math.min(1, workspace.CurrentCamera.ViewportSize.Y / 340)}, main)
+acc(new("UIStroke", {Thickness = 1.2, Transparency = 0.4}, main), "Color")
+
+local top = new("Frame", {Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = T.side, BorderSizePixel = 0}, main)
+new("TextLabel", {Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1,
+	Text = "GLITCH HUB", Font = Enum.Font.GothamBlack, TextSize = 15, TextColor3 = T.text, TextXAlignment = LEFT}, top)
+acc(new("Frame", {Position = UDim2.fromOffset(0, 36), Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0}, main), "BackgroundColor3")
+
+local function topBtn(txt, x, cb)
+	local b = new("TextButton", {Size = UDim2.fromOffset(28, 24), Position = UDim2.new(1, x, 0, 6),
+		BackgroundColor3 = T.item, Text = txt, Font = BOLD, TextSize = 14, TextColor3 = T.text, AutoButtonColor = false}, top)
+	corner(b, 6)
+	b.Activated:Connect(cb)
+end
+
+-- Dragging
+do
+	local dragging, startIn, startPos
+	top.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging, startIn, startPos = true, i.Position, main.Position
+			i.Changed:Connect(function() if i.UserInputState == Enum.UserInputState.End then dragging = false end end)
+		end
+	end)
+	bind(UIS.InputChanged, function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - startIn
+			main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+end
+
+-- Sidebar + pages
+local side = new("Frame", {Position = UDim2.fromOffset(0, 38), Size = UDim2.new(0, 110, 1, -38), BackgroundColor3 = T.side, BorderSizePixel = 0}, main)
+new("UIListLayout", {Padding = UDim.new(0, 4)}, side)
+new("UIPadding", {PaddingTop = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, side)
+local pagesHolder = new("Frame", {Position = UDim2.fromOffset(110, 38), Size = UDim2.new(1, -110, 1, -38), BackgroundTransparency = 1}, main)
+
+local tabs = {}
+local function addTab(name)
+	local btn = new("TextButton", {Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = T.item, BackgroundTransparency = 1,
+		Text = name, Font = FONT, TextSize = 12, TextColor3 = T.dim, TextXAlignment = LEFT, AutoButtonColor = false}, side)
+	corner(btn, 8)
+	new("UIPadding", {PaddingLeft = UDim.new(0, 8)}, btn)
+	local page = new("ScrollingFrame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 3, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), Visible = false}, pagesHolder)
+	new("UIListLayout", {Padding = UDim.new(0, 6)}, page)
+	new("UIPadding", {PaddingTop = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 8)}, page)
+	local function select()
+		for _, t in ipairs(tabs) do t.page.Visible = false t.btn.BackgroundTransparency = 1 t.btn.TextColor3 = T.dim end
+		page.Visible = true btn.BackgroundTransparency = 0 btn.TextColor3 = T.text
+	end
+	btn.Activated:Connect(select)
+	tabs[#tabs + 1] = {btn = btn, page = page}
+	if #tabs == 1 then select() end
+	return page
+end
+
+-- Components
+local function section(page, text)
+	new("TextLabel", {Size = UDim2.new(1, 0, 0, 16), BackgroundTransparency = 1, Text = text:upper(),
+		Font = BOLD, TextSize = 10, TextColor3 = T.dim, TextXAlignment = LEFT}, page)
+end
+
+local function toggle(page, key, text, cb)
+	local row = new("TextButton", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = T.item, Text = "", AutoButtonColor = false}, page)
+	corner(row, 8)
+	new("TextLabel", {Size = UDim2.new(1, -60, 1, 0), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1,
+		Text = text, Font = FONT, TextSize = 13, TextColor3 = T.text, TextXAlignment = LEFT}, row)
+	local pill = new("Frame", {Size = UDim2.fromOffset(36, 18), Position = UDim2.new(1, -46, 0.5, -9), BackgroundColor3 = T.off}, row)
+	corner(pill, 9)
+	local knob = new("Frame", {Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1)}, pill)
+	corner(knob, 7)
+	flags[key] = false
+	pills[key] = pill
+	local function set(v)
+		flags[key] = v
+		TS:Create(knob, TweenInfo.new(0.15), {Position = v and UDim2.fromOffset(20, 2) or UDim2.fromOffset(2, 2)}):Play()
+		TS:Create(pill, TweenInfo.new(0.15), {BackgroundColor3 = v and T.accent or T.off}):Play()
+		if cb then task.spawn(cb, v) end
+	end
+	setters[key] = set
+	row.Activated:Connect(function() set(not flags[key]) end)
+end
+
+local function slider(page, key, text, min, max, def, cb)
+	V[key] = def
+	local row = new("Frame", {Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = T.item}, page)
+	corner(row, 8)
+	new("TextLabel", {Size = UDim2.new(1, -70, 0, 20), Position = UDim2.fromOffset(10, 4), BackgroundTransparency = 1,
+		Text = text, Font = FONT, TextSize = 13, TextColor3 = T.text, TextXAlignment = LEFT}, row)
+	local val = new("TextLabel", {Size = UDim2.fromOffset(50, 20), Position = UDim2.new(1, -60, 0, 4), BackgroundTransparency = 1,
+		Text = tostring(def), Font = BOLD, TextSize = 12, TextColor3 = T.dim, TextXAlignment = RIGHT}, row)
+	local bar = new("TextButton", {Size = UDim2.new(1, -20, 0, 6), Position = UDim2.fromOffset(10, 32), BackgroundColor3 = T.off,
+		Text = "", AutoButtonColor = false}, row)
+	corner(bar, 3)
+	local fill = new("Frame", {Size = UDim2.fromScale((def - min) / (max - min), 1), BorderSizePixel = 0}, bar)
+	acc(fill, "BackgroundColor3")
+	corner(fill, 3)
+	local function setFrom(x)
+		local a = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+		local v = math.floor(min + (max - min) * a + 0.5)
+		fill.Size = UDim2.fromScale(a, 1)
+		val.Text = tostring(v)
+		V[key] = v
+		if cb then cb(v) end
+	end
+	local dragging = false
+	bar.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			page.ScrollingEnabled = false
+			setFrom(i.Position.X)
+			i.Changed:Connect(function()
+				if i.UserInputState == Enum.UserInputState.End then dragging = false page.ScrollingEnabled = true end
+			end)
+		end
+	end)
+	bind(UIS.InputChanged, function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			setFrom(i.Position.X)
+		end
+	end)
+end
+
+local function button(page, text, cb)
+	local b = new("TextButton", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = T.item, Text = text,
+		Font = FONT, TextSize = 13, TextColor3 = T.text, AutoButtonColor = false}, page)
+	corner(b, 8)
+	b.Activated:Connect(function()
+		TS:Create(b, TweenInfo.new(0.08), {BackgroundColor3 = T.accent}):Play()
+		task.delay(0.12, function() TS:Create(b, TweenInfo.new(0.2), {BackgroundColor3 = T.item}):Play() end)
+		cb(b)
+	end)
+end
+
+local function notify(text)
+	local n = new("TextLabel", {Size = UDim2.fromOffset(220, 30), Position = UDim2.new(0.5, -110, 0, -40), BackgroundColor3 = T.bg,
+		Text = text, Font = FONT, TextSize = 13, TextColor3 = T.text}, gui)
+	corner(n, 8)
+	new("UIStroke", {Color = T.accent, Thickness = 1}, n)
+	TS:Create(n, TweenInfo.new(0.25, Enum.EasingStyle.Back), {Position = UDim2.new(0.5, -110, 0, 16)}):Play()
+	task.delay(2, function()
+		TS:Create(n, TweenInfo.new(0.25), {Position = UDim2.new(0.5, -110, 0, -40)}):Play()
+		Debris:AddItem(n, 0.5)
+	end)
+end
+
+-- Pages
+local pMove, pGlitch, pCam, pMisc = addTab("🏃 Movement"), addTab("⚡ Glitches"), addTab("🎥 Camera"), addTab("🎲 Misc")
+
+-- Fly
+local flyConn, bv, bg
+local function stopFly()
+	if flyConn then flyConn:Disconnect() flyConn = nil end
+	if bv then bv:Destroy() bv = nil end
+	if bg then bg:Destroy() bg = nil end
+	local h = getHum() if h then h.PlatformStand = false end
+end
+local function startFly()
+	local root, hum = getRoot(), getHum()
+	if not root or not hum then return end
+	bv = Instance.new("BodyVelocity", root)
+	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	bg = Instance.new("BodyGyro", root)
+	bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+	hum.PlatformStand = true
+	flyConn = RS.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		local md = hum.MoveDirection
+		local look, right = cam.CFrame.LookVector, cam.CFrame.RightVector
+		local fl, fr = Vector3.new(look.X, 0, look.Z), Vector3.new(right.X, 0, right.Z)
+		local f = fl.Magnitude > 0 and md:Dot(fl.Unit) or 0
+		local s = fr.Magnitude > 0 and md:Dot(fr.Unit) or 0
+		bv.Velocity = (look * f + right * s) * V.fly
+		bg.CFrame = cam.CFrame
+	end)
+end
+
+-- Air walk platform
+local floatPart, floatY
+local function setFloat(v)
+	if v then
+		local root = getRoot() if not root then return end
+		floatY = root.Position.Y - 3.5
+		floatPart = new("Part", {Size = Vector3.new(6, 1, 6), Anchored = true, Transparency = 1}, workspace)
+	elseif floatPart then
+		floatPart:Destroy() floatPart = nil
+	end
+end
+
+-- Shift lock
+local cursor = new("ImageLabel", {Size = UDim2.fromOffset(32, 32), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundTransparency = 1, Image = "rbxasset://textures/MouseLockedCursor.png", Visible = false}, gui)
+local lockConn
+local function setLock(on)
+	cursor.Visible = on
+	if lockConn then lockConn:Disconnect() lockConn = nil end
+	local hum = getHum()
+	if on then
+		lockConn = RS.RenderStepped:Connect(function()
+			local root, h = getRoot(), getHum()
+			if not root or not h or h.Health <= 0 then return end
+			h.AutoRotate = false
+			h.CameraOffset = Vector3.new(V.shoulder * 0.6, 0, 0)
+			local look = workspace.CurrentCamera.CFrame.LookVector
+			root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
+		end)
+	elseif hum then
+		hum.AutoRotate = true
+		hum.CameraOffset = Vector3.zero
+	end
+end
+
+-- Floating jump button
+local jumpBtn = new("TextButton", {Size = UDim2.fromOffset(76, 76), Position = UDim2.new(1, -130, 1, -190), Text = "JUMP",
+	Font = BOLD, TextSize = 15, TextColor3 = Color3.new(1, 1, 1), Visible = false, Active = true, Draggable = true, ZIndex = 5}, gui)
+acc(jumpBtn, "BackgroundColor3")
+corner(jumpBtn, 38)
+local lastForce = 0
+local function forceJump()
+	if tick() - lastForce < 0.35 then return end
+	lastForce = tick()
+	local hum, root = getHum(), getRoot()
+	if not hum or not root then return end
+	pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true) end)
+	pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+	local v = root.AssemblyLinearVelocity
+	root.AssemblyLinearVelocity = Vector3.new(v.X, 55, v.Z)
+end
+jumpBtn.Activated:Connect(forceJump)
+bind(UIS.InputBegan, function(i, p)
+	if not p and flags.jumpEn and i.KeyCode == Enum.KeyCode.Space then forceJump() end
+end)
+
+-- MOVEMENT TAB
+section(pMove, "Speed & Jump")
+toggle(pMove, "speed", "Speed", function(v) if not v then local h = getHum() if h then h.WalkSpeed = 16 end end end)
+slider(pMove, "speed", "Walk Speed", 16, 120, 40)
+toggle(pMove, "jump", "High Jump", function(v) if not v then local h = getHum() if h then h.JumpPower = 50 end end end)
+slider(pMove, "jump", "Jump Power", 50, 250, 100)
+toggle(pMove, "inf", "Infinite Jump")
+section(pMove, "Flight")
+toggle(pMove, "fly", "Fly", function(v) if v then startFly() else stopFly() end end)
+slider(pMove, "fly", "Fly Speed", 20, 150, 50)
+toggle(pMove, "noclip", "Noclip")
+section(pMove, "World")
+slider(pMove, "grav", "Gravity", 20, 196, 196, function(v) workspace.Gravity = v end)
+
+-- GLITCH TAB
+section(pGlitch, "Auto glitches")
+toggle(pGlitch, "bhop", "Auto Bhop")
+toggle(pGlitch, "edge", "Edge Jump")
+toggle(pGlitch, "wallhop", "Wall Hop")
+toggle(pGlitch, "climb", "Wall Climb")
+toggle(pGlitch, "airspeed", "Air Speed Glitch")
+toggle(pGlitch, "soft", "Soft Landing")
+toggle(pGlitch, "float", "Air Walk", setFloat)
+toggle(pGlitch, "truss", "Truss Speed")
+toggle(pGlitch, "flick", "Auto Ladder Flick")
+toggle(pGlitch, "jumpEn", "Jump Enabler", function(v) jumpBtn.Visible = v end)
+section(pGlitch, "Actions")
+button(pGlitch, "Long Jump", function()
+	local root = getRoot() if not root then return end
+	local l = workspace.CurrentCamera.CFrame.LookVector
+	local flat = Vector3.new(l.X, 0, l.Z)
+	if flat.Magnitude > 0.1 then root.AssemblyLinearVelocity = flat.Unit * 65 + Vector3.new(0, 45, 0) end
+end)
+local lastDash = 0
+button(pGlitch, "Dash", function()
+	local hum, root = getHum(), getRoot()
+	if not hum or not root or tick() - lastDash < 0.8 then return end
+	lastDash = tick()
+	local dir = hum.MoveDirection
+	if dir.Magnitude < 0.1 then local l = root.CFrame.LookVector dir = Vector3.new(l.X, 0, l.Z) end
+	root.AssemblyLinearVelocity = dir.Unit * 70 + Vector3.new(0, 15, 0)
+end)
+button(pGlitch, "Enable Main Autos", function()
+	for _, k in ipairs({"bhop", "edge", "wallhop", "airspeed", "soft"}) do setters[k](true) end
+	notify("Main autos enabled")
+end)
+button(pGlitch, "Disable All Glitches", function()
+	for _, k in ipairs({"bhop", "edge", "wallhop", "climb", "airspeed", "soft", "float", "truss", "flick", "jumpEn"}) do setters[k](false) end
+	notify("Glitches disabled")
+end)
+
+-- CAMERA TAB
+section(pCam, "Shift lock")
+toggle(pCam, "lock", "Shift Lock", setLock)
+slider(pCam, "shoulder", "Shoulder Offset", -5, 5, 3)
+section(pCam, "View")
+slider(pCam, "fov", "Field of View", 30, 120, 70, function(v) workspace.CurrentCamera.FieldOfView = v end)
+local orig = {Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime, GlobalShadows = Lighting.GlobalShadows, Ambient = Lighting.Ambient}
+toggle(pCam, "bright", "Fullbright", function(v)
+	if v then
+		Lighting.Brightness, Lighting.ClockTime, Lighting.GlobalShadows = 2, 14, false
+		Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+	else
+		for k, val in pairs(orig) do Lighting[k] = val end
+	end
+end)
+
+-- MISC TAB
+section(pMisc, "Fun")
+toggle(pMisc, "spin", "Spin")
+button(pMisc, "Fart 💨", function()
+	local root = getRoot() if not root then return end
+	local s = Instance.new("Sound", root)
+	s.SoundId = FART_SOUND_ID
+	s.PlaybackSpeed = 0.9 + math.random() * 0.4
+	s:Play()
+	Debris:AddItem(s, 5)
+	local pe = new("ParticleEmitter", {Color = ColorSequence.new(Color3.fromRGB(150, 190, 70)), Size = NumberSequence.new(1, 4),
+		Transparency = NumberSequence.new(0.3, 1), Lifetime = NumberRange.new(1, 2), Speed = NumberRange.new(2, 5), Rate = 40,
+		SpreadAngle = Vector2.new(60, 60), EmissionDirection = Enum.NormalId.Back}, root)
+	task.delay(0.6, function() pe.Enabled = false end)
+	Debris:AddItem(pe, 3)
+end)
+section(pMisc, "Teleport")
+local waypoint
+button(pMisc, "Save Waypoint", function()
+	local root = getRoot()
+	if root then waypoint = root.CFrame notify("Waypoint saved") end
+end)
+button(pMisc, "Teleport to Waypoint", function()
+	local root = getRoot()
+	if root and waypoint then root.CFrame = waypoint else notify("No waypoint saved") end
+end)
+section(pMisc, "Utility")
+local themes = {Color3.fromRGB(120, 90, 255), Color3.fromRGB(70, 170, 255), Color3.fromRGB(70, 200, 120), Color3.fromRGB(255, 90, 130), Color3.fromRGB(255, 170, 60)}
+local ti = 1
+button(pMisc, "Change Theme", function()
+	ti = ti % #themes + 1
+	T.accent = themes[ti]
+	for _, a in ipairs(accents) do a[1][a[2]] = T.accent end
+	for k, p in pairs(pills) do if flags[k] then p.BackgroundColor3 = T.accent end end
+end)
+button(pMisc, "Reset Character", function() local h = getHum() if h then h.Health = 0 end end)
+button(pMisc, "Rejoin Server", function() game:GetService("TeleportService"):Teleport(game.PlaceId, lp) end)
+
+-- Always-on utility
+bind(lp.Idled, function()
+	local vu = game:GetService("VirtualUser")
+	vu:CaptureController()
+	vu:ClickButton2(Vector2.new())
+end)
+bind(UIS.JumpRequest, function()
+	if flags.inf then
+		local h = getHum() if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+	end
+end)
+bind(RS.Stepped, function()
+	if flags.noclip and lp.Character then
+		for _, p in ipairs(lp.Character:GetDescendants()) do
+			if p:IsA("BasePart") then p.CanCollide = false end
+		end
+	end
+end)
+
+-- Main glitch loop
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Exclude
+local lastJump, lastHop, lastFlick, boosted, savedSpeed = 0, 0, 0, false, 16
+bind(RS.Heartbeat, function()
+	local hum, root = getHum(), getRoot()
+	if not hum or not root or hum.Health <= 0 then return end
+	params.FilterDescendantsInstances = {lp.Character, floatPart}
+	local md = hum.MoveDirection
+	local moving = md.Magnitude > 0.1
+	local climbing = hum:GetState() == Enum.HumanoidStateType.Climbing
+	local grounded = hum.FloorMaterial ~= Enum.Material.Air
+	local vel, now, acted = root.AssemblyLinearVelocity, tick(), false
+
+	if flags.truss and climbing then
+		if not boosted then boosted, savedSpeed = true, hum.WalkSpeed end
+		hum.WalkSpeed = 45
+	elseif boosted then
+		boosted = false
+		hum.WalkSpeed = flags.speed and V.speed or savedSpeed
+	end
+	if flags.speed and not boosted then hum.WalkSpeed = V.speed end
+	if flags.jump then hum.UseJumpPower = true hum.JumpPower = V.jump end
+	if flags.spin then root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(12), 0) end
+	if floatPart then floatPart.Position = Vector3.new(root.Position.X, floatY, root.Position.Z) end
+
+	if flags.bhop and grounded and moving and now - lastJump > 0.12 then
+		lastJump = now hum.Jump = true
+	end
+	if flags.edge and grounded and moving and now - lastJump > 0.2 then
+		if not workspace:Raycast(root.Position + md.Unit * 2, Vector3.new(0, -7, 0), params) then
+			lastJump = now hum.Jump = true
+		end
+	end
+	if flags.wallhop and not grounded and moving and now - lastHop > 0.3 then
+		local hit = workspace:Raycast(root.Position, md.Unit * 2.6, params)
+		if hit and math.abs(hit.Normal.Y) < 0.3 then
+			lastHop, acted = now, true
+			root.AssemblyLinearVelocity = hit.Normal * 25 + Vector3.new(0, 50, 0)
+			pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+		end
+	end
+		if flags.climb and moving and not acted then
+		local hit = workspace:Raycast(root.Position, md.Unit * 2.5, params)
+		if hit and math.abs(hit.Normal.Y) < 0.3 then
+			acted = true
+			root.AssemblyLinearVelocity = Vector3.new(0, 28, 0) - hit.Normal * 2
+		end
+	end
+	if flags.airspeed and not grounded and moving and not acted and now - lastHop > 0.15 then
+		local h = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		root.AssemblyLinearVelocity = md.Unit * math.min(h + 0.6, 60) + Vector3.new(0, vel.Y, 0)
+	end
+	if flags.soft and vel.Y < -55 and workspace:Raycast(root.Position, Vector3.new(0, -14, 0), params) then
+		root.AssemblyLinearVelocity = Vector3.new(vel.X, -25, vel.Z)
+	end
+	if flags.flick and climbing and now - lastFlick > 0.35 then
+		lastFlick = now
+		local l = workspace.CurrentCamera.CFrame.LookVector
+		local flat = Vector3.new(l.X, 0, l.Z)
+		if flat.Magnitude > 0.1 then
+			pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+			root.AssemblyLinearVelocity = flat.Unit * 28 + Vector3.new(0, 45, 0)
+		end
+	end
+end)
+
+-- Respawn handling
+bind(lp.CharacterAdded, function()
+	task.wait(0.6)
+	if flags.fly then setters.fly(false) end
+	if flags.lock then setLock(true) end
+end)
+
+-- Minimize / close / reopen
+local openBtn = new("TextButton", {Size = UDim2.fromOffset(44, 44), Position = UDim2.new(0, 14, 0.5, -22), Text = "☰",
+	Font = BOLD, TextSize = 20, TextColor3 = Color3.new(1, 1, 1), Visible = false, Active = true, Draggable = true}, gui)
+acc(openBtn, "BackgroundColor3")
+corner(openBtn, 22)
+openBtn.Activated:Connect(function() main.Visible = true openBtn.Visible = false end)
+topBtn("–", -70, function() main.Visible = false openBtn.Visible = true end)
+
+local function unload()
+	for _, set in pairs(setters) do pcall(set, false) end
+	for _, c in ipairs(conns) do c:Disconnect() end
+	if lockConn then lockConn:Disconnect() end
+	workspace.Gravity = 196.2
+	for k, v in pairs(orig) do Lighting[k] = v end
+	gui:Destroy()
+end
+_G.GlitchHubUnload = unload
+topBtn("X", -36, unload)
+
+bind(UIS.InputBegan, function(i, p)
+	if not p and i.KeyCode == Enum.KeyCode.K then
+		main.Visible = not main.Visible
+		openBtn.Visible = not main.Visible
+	end
+end)
+
+notify("Glitch Hub loaded")
