@@ -791,6 +791,106 @@ end)
 button(pMisc, "Reset Character", function() local h = getHum() if h then h.Health = 0 end end)
 button(pMisc, "Rejoin Server", function() game:GetService("TeleportService"):Teleport(game.PlaceId, lp) end)
 
+-- ===== RIG SWITCH (R6 / R15, local only) =====
+local ANIMS = {
+	R6 = {idle = 180435571, walk = 180426354, jump = 125750702, fall = 180436148, climb = 180436334},
+	R15 = {idle = 507766666, walk = 507777826, run = 507767714, jump = 507765000, fall = 507767968, climb = 507765644},
+}
+local origChar, swapModel
+
+local function startAnimator(model, rigName)
+	local h = model:WaitForChild("Humanoid")
+	local animator = h:FindFirstChildOfClass("Animator") or Instance.new("Animator", h)
+	local tracks, current = {}, nil
+	for name, id in pairs(ANIMS[rigName]) do
+		local a = Instance.new("Animation")
+		a.AnimationId = "rbxassetid://" .. id
+		local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
+		if ok and tr then
+			tr.Looped = name ~= "jump"
+			tracks[name] = tr
+		end
+	end
+	local function play(name)
+		if current == name then return end
+		if current and tracks[current] then tracks[current]:Stop(0.15) end
+		current = name
+		if tracks[name] then tracks[name]:Play(0.15) end
+	end
+	local c
+	c = bind(RS.Heartbeat, function()
+		if not model.Parent or h.Health <= 0 then c:Disconnect() return end
+		local st = h:GetState()
+		local v = h.RootPart and h.RootPart.AssemblyLinearVelocity or Vector3.zero
+		local sp = Vector3.new(v.X, 0, v.Z).Magnitude
+		if st == Enum.HumanoidStateType.Climbing then play("climb")
+		elseif st == Enum.HumanoidStateType.Freefall then play("fall")
+		elseif st == Enum.HumanoidStateType.Jumping then play("jump")
+		elseif sp > 1 then play((tracks.run and sp > 18) and "run" or "walk")
+		else play("idle") end
+	end)
+end
+
+local function restoreRig()
+	if not swapModel then notify("Original rig is already active") return end
+	local ok, err = pcall(function()
+		local m = swapModel
+		local nr = m:FindFirstChild("HumanoidRootPart")
+		local cf = nr and nr.CFrame
+		if flags.fly then setters.fly(false) end
+		swapModel = nil
+		origChar.Parent = workspace
+		lp.Character = origChar
+		if cf then origChar:PivotTo(cf) end
+		workspace.CurrentCamera.CameraSubject = origChar:FindFirstChildOfClass("Humanoid")
+		m:Destroy()
+	end)
+	if ok then notify("Original rig restored") else warn(err) notify("Restore failed, rejoin") end
+end
+
+local function swapRig(target)
+	local hum, root = getHum(), getRoot()
+	if not hum or not root then notify("No character found") return end
+	if hum.RigType.Name == target then notify("Already " .. target) return end
+	if swapModel then restoreRig() return end
+	notify("Switching to " .. target .. "...")
+	local ok, err = pcall(function()
+		if flags.fly then setters.fly(false) end
+		local want = target == "R6" and Enum.HumanoidRigType.R6 or Enum.HumanoidRigType.R15
+		local desc = Players:GetHumanoidDescriptionFromUserId(lp.UserId)
+		local model = Players:CreateHumanoidModelFromDescription(desc, want)
+		local char = lp.Character
+		model.Name = char.Name
+		model:PivotTo(root.CFrame)
+		origChar, swapModel = char, model
+		char.Parent = nil
+		model.Parent = workspace
+		lp.Character = model
+		local nh = model:WaitForChild("Humanoid")
+		workspace.CurrentCamera.CameraSubject = nh
+		startAnimator(model, target)
+		nh.Died:Connect(function()
+			task.wait(0.5)
+			if swapModel == model then restoreRig() end
+		end)
+	end)
+	if ok then
+		notify("Now " .. target .. " (only you see it)")
+	else
+		warn(err)
+		pcall(function()
+			if origChar and not origChar.Parent then origChar.Parent = workspace lp.Character = origChar end
+		end)
+		swapModel = nil
+		notify("Switch failed")
+	end
+end
+
+section(pMisc, "Rig (only you see it)")
+button(pMisc, "Switch to R6", function() swapRig("R6") end)
+button(pMisc, "Switch to R15", function() swapRig("R15") end)
+button(pMisc, "Restore original rig", function() restoreRig() end)
+
 -- ===== ALWAYS-ON UTILITY =====
 bind(lp.Idled, function()
 	local vu = game:GetService("VirtualUser")
@@ -1054,6 +1154,7 @@ end
 minBtn = topBtn("–", -70, function() setCollapsed(not collapsed) end)
 
 local function unload()
+	if swapModel then pcall(restoreRig) end
 	for _, set in pairs(setters) do pcall(set, false) end
 	for _, c in ipairs(conns) do c:Disconnect() end
 	if lockConn then lockConn:Disconnect() end
