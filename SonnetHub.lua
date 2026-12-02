@@ -12,7 +12,7 @@ for _, k in ipairs({"GlitchHubUnload", "SonnetHubUnload"}) do
 	if _G[k] then pcall(_G[k]) end
 end
 
-local FART_SOUND_ID = "rbxassetid://0" -- paste a public audio ID here
+local FART_SOUND_ID = "rbxassetid://8430024127" -- change this ID if there is no sound
 local T = {
 	bg = Color3.fromRGB(18, 18, 24), side = Color3.fromRGB(24, 24, 32),
 	item = Color3.fromRGB(32, 32, 42), off = Color3.fromRGB(55, 55, 70),
